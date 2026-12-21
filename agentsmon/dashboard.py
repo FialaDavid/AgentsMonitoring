@@ -98,7 +98,7 @@ PAGE = r"""<!DOCTYPE html><html lang="en"><head>
 <title>Agents Monitoring</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
 <script src="/static/tailwind.js"></script>
-<style>.scheduled-table{table-layout:fixed;min-width:680px}@media(max-width:640px){.agent-table .mobile-hide{display:none}.agent-table{min-width:0!important;width:100%!important}.agent-table col:nth-child(1){width:25%!important}.agent-table col:nth-child(2){width:25%!important}.agent-table col:nth-child(5){width:30%!important}.agent-table col:last-child{width:20%!important}}.bar{transition:opacity .15s ease}.bar:hover{opacity:.65}.usage-day-divider::before{content:"";position:absolute;left:-3px;top:-4px;bottom:-4px;width:1px;border-radius:1px;background:#94a3b8}.copied-flash{color:#059669!important;transition:color .1s}#toast{transition:opacity .2s ease}.agent-rows td{overflow:hidden}.sid{display:block;overflow:hidden;text-overflow:ellipsis}.topic-grid{display:grid;grid-template-columns:minmax(4rem,.8fr) minmax(5.5rem,1fr) minmax(5rem,1fr) minmax(5rem,1fr) minmax(5rem,1fr) auto;align-items:center;width:100%;gap:0}.topic-cell{min-width:0;overflow-wrap:anywhere}.topic-actions{min-width:0;display:flex;justify-content:flex-end}.topic-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.topic-state{display:inline-flex;align-items:center;gap:.375rem;white-space:nowrap}@media(max-width:600px){.topic-grid{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem .5rem}.topic-actions{grid-column:1/-1}}</style>
+<style>.scheduled-table{table-layout:fixed;min-width:680px}@media(max-width:640px){.agent-table .mobile-hide{display:none}.agent-table{min-width:0!important;width:100%!important}.agent-table col:nth-child(1){width:25%!important}.agent-table col:nth-child(2){width:25%!important}.agent-table col:nth-child(5){width:30%!important}.agent-table col:last-child{width:20%!important}}.bar{transition:opacity .15s ease}.bar:hover{opacity:.65}.usage-day-divider::before{content:"";position:absolute;left:-3px;top:-4px;bottom:-4px;width:1px;border-radius:1px;background:#94a3b8}.copied-flash{color:#059669!important;transition:color .1s}#toast{transition:opacity .2s ease}.agent-rows td{overflow:hidden}.sid{display:block;overflow:hidden;text-overflow:ellipsis}.topic-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(5.5rem,.95fr) repeat(3,minmax(0,1fr)) auto;align-items:center;width:100%;column-gap:.75rem}.topic-cell{min-width:0;overflow-wrap:anywhere}.topic-actions{min-width:0;display:flex;justify-content:flex-end}.topic-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.topic-state{display:inline-flex;align-items:center;gap:.375rem;white-space:nowrap}@media(max-width:640px){.topic-grid{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem .75rem}.topic-actions{grid-column:1/-1}}</style>
 </head><body class="bg-slate-50 text-slate-800 antialiased">
 <dialog id="model-default-dialog" aria-labelledby="default-title" class="rounded-lg border border-slate-200 p-5 shadow-xl text-slate-800">
   <form method="dialog" class="text-sm">
@@ -574,24 +574,25 @@ function renderTopic(t,stale,span){
   const contextClass=t.ctx_percent!=null&&t.ctx_percent>=80?"text-amber-600":"";
   const vendorCls=t.model_vendor==="claude"?VENDOR.anthropic:t.model_vendor==="gpt"?VENDOR.openai:VENDOR.other;
   const selected=t.selected_model, last=t.model;
-  const badge=label=>`<span class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${vendorCls}">${esc(label)}</span>`;
+  const selectedLabel=t.selected_model_label||selected, lastLabel=t.model_label||last;
+  const badge=label=>`<span class="inline-block max-w-full whitespace-normal rounded px-1.5 py-0.5 text-[11px] font-medium ${vendorCls}">${esc(label)}</span>`;
   const caption=text=>`<span class="text-[9px] leading-none text-slate-400">${esc(text)}</span>`;
   const effort=t.selected_effort;
   const modelInfo=[], modelLines=[];
   if(selected){
     const suffix=effort?" · "+effort:"";
     modelInfo.push("Selected model: "+selected+suffix);
-    modelLines.push(caption("Selected"),badge((t.selected_model_label||selected)+suffix));
+    modelLines.push(badge(selectedLabel+suffix));
   }else if(effort){
     modelInfo.push("Selected effort: "+effort);
-    modelLines.push(caption("Selected effort"),badge(effort));
+    modelLines.push(badge("Effort · "+effort));
   }
   if(last&&last!==selected){
     modelInfo.push("Last used: "+last);
-    if(modelLines.length)modelLines.push(caption("Last used "+(t.model_label||last)));
-    else modelLines.push(caption("Last used"),badge(t.model_label||last));
+    if(!modelLines.length)modelLines.push(caption("Last used"),badge(lastLabel));
+    else if(!selected||lastLabel!==selectedLabel)modelLines.push(caption("Last used "+lastLabel));
   }
-  const model=modelLines.length?`<span class="topic-cell flex flex-col gap-0.5" title="${esc(modelInfo.join(" · "))}">${modelLines.join("")}</span>`:`<span class="topic-cell">—</span>`;
+  const model=modelLines.length?`<span class="topic-cell flex flex-col items-start gap-0.5" title="${esc(modelInfo.join(" · "))}">${modelLines.join("")}</span>`:`<span class="topic-cell">—</span>`;
   const activity=age(t.last_activity_age); const compacted=age(t.last_compact_age);
   const activityLabel=activity?activity+" ago":""; const compactedLabel=compacted?compacted+" ago":"";
   const activityIcon='<svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0" stroke="currentColor" stroke-width="2" fill="none"><polyline points="2 12 7 12 10 6 14 18 17 12 22 12"/></svg>';

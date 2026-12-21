@@ -231,7 +231,7 @@ def _count(value):
 def _model_label(value):
     if not isinstance(value, str) or not value:
         return '—'
-    match = re.fullmatch(r'claude-([a-z]+)-(\d+)-(\d+)(?:-.*)?', value)
+    match = re.fullmatch(r'claude-([a-z]+)-(\d+)-(\d+)(?:-.*)?', claude_alias(value) or value)
     if match:
         return match.group(1)[:2].capitalize()+' '+match.group(2)+'.'+match.group(3)
     match = re.fullmatch(r'gpt-(\d+(?:\.\d+)?)-([a-z]+)(?:-.*)?', value)

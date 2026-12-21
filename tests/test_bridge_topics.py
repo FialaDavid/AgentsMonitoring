@@ -115,7 +115,7 @@ class Server(unittest.TestCase):
         self.assertEqual(row['model_default_ref'], bridges.model_default_ref(self.sp))
 
     def test_model_labels_and_other_ids(self):
-        cases = {'claude-opus-5-5': 'Op 5.5', 'claude-sonnet-4-8': 'So 4.8',
+        cases = {'opus-5-5': 'Op 5.5', 'claude-opus-5-5': 'Op 5.5', 'claude-sonnet-4-8': 'So 4.8',
                  'claude-haiku-5-5': 'Ha 5.5', 'claude-fable-5-1': 'Fa 5.1',
                  'claude-opus-6-2-extra': 'Op 6.2', 'gpt-6-sol': '6 Sol',
                  'gpt-6-terra': '6 Terra', 'gpt-6-luna': '6 Luna',
@@ -161,19 +161,38 @@ class Server(unittest.TestCase):
 
 class Page(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'requires Node to exercise the renderer')
-    def test_render_topic_shows_effort_only_as_selected_effort_and_escapes_text(self):
+    def test_render_topic_shows_compact_selected_model_and_last_used(self):
         body = dashboard.PAGE[dashboard.PAGE.index('function renderTopic'):]
         body = body[:body.index('// Collapsible blocks')]
         script = ('const VENDOR={anthropic:"a",openai:"o",other:"x"};'
                   'const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("\\\"","&quot;").replaceAll("\'","&#39;");'
                   'const fmtDuration=()=>"";const fmtPct=()=>"";'
                   'const document={createElement:()=>({})};' + body +
-                  'const tr=renderTopic({thread:7,title:"<topic>",status:"live",model:"old",selected_effort:"high<&\\\""},false,6);console.log(tr.innerHTML);')
+                  'const cases=['
+                  '{thread:6,title:"alias",status:"live",model:"claude-opus-5-5",model_label:"Op 5.5",selected_model:"opus-5-5",selected_model_label:"Op 5.5"},'
+                  '{thread:7,title:"<topic>",status:"live",model:"same",selected_model:"same",selected_model_label:"Same",selected_effort:"high"},'
+                  '{thread:8,title:"different",status:"live",model:"old",model_label:"Old",selected_model:"new",selected_model_label:"New",selected_effort:"low"},'
+                  '{thread:9,title:"long",status:"live",model:"long",selected_model:"6.3 Astra",selected_model_label:"6.3 Astra",selected_effort:"persistent"},'
+                  '{thread:10,title:"last",status:"live",model:"old<&\\\"",model_label:"Old<&\\\""},'
+                  '{thread:11,title:"effort",status:"live",selected_effort:"high<&\\\""}];'
+                  'for(const t of cases){const tr=renderTopic(t,false,6);console.log(tr.innerHTML)}')
         out = subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True).stdout
-        self.assertIn('Selected effort', out)
-        self.assertIn('Last used old', out)
+        alias, same, changed, long_pair, last, effort = out.splitlines()
+        self.assertNotIn('>Last used', alias)
+        self.assertIn('Effort · high', effort)
+        self.assertIn('Selected model: same', same)
+        self.assertIn('Same · high', same)
+        self.assertNotIn('Last used', same)
+        self.assertIn('New · low', changed)
+        self.assertIn('Last used Old', changed)
+        self.assertIn('6.3 Astra · persistent', long_pair)
+        self.assertIn('>Last used<', last)
+        self.assertIn('Selected effort: high', effort)
+        self.assertIn('Last used: old', out)
+        self.assertIn('Old&lt;&amp;&quot;', out)
         self.assertIn('high&lt;&amp;&quot;', out)
         self.assertIn('&lt;topic&gt;', out)
+        self.assertNotIn('>Selected<', out)
 
     def test_page_renders_topic_rows_without_actions(self):
         page = dashboard.PAGE
