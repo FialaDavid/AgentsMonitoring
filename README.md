@@ -168,6 +168,10 @@ never restarted or stopped by Agents Monitoring. When the bridge stops updating 
 topics are marked `stale`. A missing file shows no topics; an unknown `master` falls back to the
 bridge row, and the bridge card continues to report the missing master.
 
+Status may include top-level `default_model` and `default_effort` and per-lane `selected_model`
+and `selected_effort`. The dashboard uses the default pair as the bridge row label and shows each
+lane's selected pair alongside `model`, which remains the last-used model.
+
 Keep the dashboard on localhost by default. HTTP Basic Auth over unencrypted
 HTTP exposes credentials on the network; use an SSH tunnel or Tailscale HTTPS
 before making it reachable remotely.

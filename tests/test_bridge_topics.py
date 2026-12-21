@@ -1,5 +1,5 @@
 """Topics of an a2tt bridge appear read-only under the row of their master agent."""
-import json, os, tempfile, time, unittest
+import json, os, shutil, subprocess, tempfile, time, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,10 +18,10 @@ def bridge(root, master='Boss', **extra):
             'bridge_config': str(instance/'config.json'), **extra}
 
 
-def write_status(sp, lanes, age=0):
+def write_status(sp, lanes, age=0, **extra):
     now = int(time.time())
     bridges.status_file(sp).write_text(json.dumps(
-        {'schema': 1, 'updated_at': now-age, 'heartbeat_seconds': 15, 'lanes': lanes}))
+        {'schema': 1, 'updated_at': now-age, 'heartbeat_seconds': 15, 'lanes': lanes, **extra}))
 
 
 def agents_for(cfg):
@@ -68,6 +68,43 @@ class Server(unittest.TestCase):
         self.assertEqual(topics[0]['model_label'], 'x' * 40)
         self.assertEqual((topics[1]['model'], topics[1]['model_label'], topics[1]['model_vendor']), (None, '—', None))
 
+    def test_selected_model_effort_and_last_used_are_allowlisted(self):
+        write_status(self.sp, [{**LANE, 'selected_model': 'gpt-6-sol', 'selected_effort': 'high',
+                                'password': 'secret'}], default_model='gpt-6-sol', default_effort='high',
+                     token='secret')
+        found = bridges.topics(self.sp)
+        topic = found['items'][0]
+        self.assertEqual((found['default_model'], found['default_effort']), ('gpt-6-sol', 'high'))
+        self.assertEqual((topic['selected_model'], topic['selected_model_label'], topic['selected_effort']),
+                         ('gpt-6-sol', '6 Sol', 'high'))
+        self.assertEqual(topic['model'], 'claude-opus-5-5')
+        self.assertNotIn('secret', json.dumps(found))
+
+    def test_old_and_malformed_default_fields_are_safe(self):
+        write_status(self.sp, [LANE])
+        self.assertEqual((bridges.topics(self.sp)['default_model'], bridges.topics(self.sp)['default_effort']), (None, None))
+        write_status(self.sp, [LANE], default_model=['bad'], default_effort=17)
+        self.assertEqual((bridges.topics(self.sp)['default_model'], bridges.topics(self.sp)['default_effort']), (None, None))
+
+    def test_effort_only_is_kept_on_topic(self):
+        write_status(self.sp, [{**LANE, 'selected_model': None, 'selected_effort': 'high'}])
+        topic = bridges.topics(self.sp)['items'][0]
+        self.assertEqual((topic['selected_model'], topic['selected_effort']), (None, 'high'))
+
+    def test_dynamic_daemon_default_label_precedes_static_label(self):
+        sp = bridge(self.tmp.name + '/other', master='Missing', label='Stale label', vendor='other')
+        write_status(sp, [{**LANE, 'selected_model': 'gpt-6-sol', 'selected_effort': 'high'}],
+                     default_model='gpt-6-sol', default_effort='high')
+        cfg = {'agents': [], 'pinned_daemons': [], 'daemons': [sp]}
+        with patch.object(detect, 'discover_agents', return_value=[]), patch.object(detect, 'pinned_agents', return_value=[]), \
+             patch.object(detect, 'telegram_links', return_value={}):
+            row = dashboard._agents_state(cfg)[0]
+        self.assertEqual((row['label'], row['vendor']), ('GPT-6 Sol · high', 'openai'))
+
+    def test_regular_master_label_is_not_overridden(self):
+        write_status(self.sp, [LANE], default_model='gpt-6-sol', default_effort='high')
+        self.assertEqual(agents_for(self.cfg)['Boss']['label'], 'M')
+
     def test_model_labels_and_other_ids(self):
         cases = {'claude-opus-5-5': 'Op 5.5', 'claude-sonnet-4-8': 'So 4.8',
                  'claude-haiku-5-5': 'Ha 5.5', 'claude-fable-5-1': 'Fa 5.1',
@@ -81,6 +118,13 @@ class Server(unittest.TestCase):
                                {**LANE, 'model': 'other-id'}, {**LANE, 'model': None}])
         topics = agents_for(self.cfg)['Boss']['topics']
         self.assertEqual([t['model_vendor'] for t in topics], ['claude', 'gpt', None, None])
+
+    def test_claude_aliases_are_detected_without_guessing_a_model(self):
+        for alias in ('opus', 'sonnet', 'haiku', 'fable', 'opus-5-5'):
+            self.assertEqual(bridges.claude_alias(alias), 'claude-'+alias)
+        self.assertIsNone(bridges.claude_alias('gpt-6-sol'))
+        write_status(self.sp, [{**LANE, 'selected_model': 'opus-5-5', 'model': 'unknown'}])
+        self.assertEqual(bridges.topics(self.sp)['items'][0]['model_vendor'], 'claude')
 
     def test_hung_bridge_marks_topics_stale(self):
         write_status(self.sp, [LANE], age=500)
@@ -107,6 +151,21 @@ class Server(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'requires Node to exercise the renderer')
+    def test_render_topic_shows_effort_only_as_selected_effort_and_escapes_text(self):
+        body = dashboard.PAGE[dashboard.PAGE.index('function renderTopic'):]
+        body = body[:body.index('// Collapsible blocks')]
+        script = ('const VENDOR={anthropic:"a",openai:"o",other:"x"};'
+                  'const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("\\\"","&quot;").replaceAll("\'","&#39;");'
+                  'const fmtDuration=()=>"";const fmtPct=()=>"";'
+                  'const document={createElement:()=>({})};' + body +
+                  'const tr=renderTopic({thread:7,title:"<topic>",status:"live",model:"old",selected_effort:"high<&\\\""},false,6);console.log(tr.innerHTML);')
+        out = subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True).stdout
+        self.assertIn('Selected effort', out)
+        self.assertIn('Last used old', out)
+        self.assertIn('high&lt;&amp;&quot;', out)
+        self.assertIn('&lt;topic&gt;', out)
+
     def test_page_renders_topic_rows_without_actions(self):
         page = dashboard.PAGE
         self.assertIn('renderTopic', page)
@@ -126,6 +185,9 @@ class Page(unittest.TestCase):
         self.assertIn('topic-name block font-medium text-slate-600', body)
         self.assertIn('<td colspan="${span-1}" class="px-2 py-1 text-xs', body)
         self.assertIn('const cells=[model,', body)
+        self.assertIn('Selected', body)
+        self.assertIn('Last used', body)
+        self.assertIn('selected_effort', body)
         self.assertIn('title="${name}">${name}</span></td><td colspan="${span-1}"', body)
         self.assertIn('<div class="topic-grid">${cells.join("")}', body)
 

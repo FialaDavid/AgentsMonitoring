@@ -238,6 +238,14 @@ def _model_label(value):
     return match.group(1)+' '+match.group(2).capitalize() if match else value
 
 
+def _status_text(value):
+    return ' '.join(value.split())[:40] if isinstance(value, str) and value.strip() else None
+
+
+def claude_alias(value):
+    return 'claude-'+value if isinstance(value, str) and re.fullmatch(r'(?:opus|sonnet|haiku|fable)(?:-\d+(?:-\d+)?)?', value) else None
+
+
 def _age(stamp, now):
     return max(0, int(now-stamp)) if type(stamp) in (int, float) else None
 
@@ -285,10 +293,12 @@ def topics(spec, now=None):
             continue
         used, window = _count(lane.get('ctx_tokens')), _count(lane.get('ctx_window'))
         title = lane.get('title')
-        model = lane.get('model')
-        model = model[:40] if isinstance(model, str) else None
-        model_vendor = 'claude' if isinstance(model, str) and model.startswith('claude-') else (
-            'gpt' if isinstance(model, str) and model.startswith('gpt-') else None)
+        model = _status_text(lane.get('model'))
+        selected_model = _status_text(lane.get('selected_model'))
+        selected_effort = _status_text(lane.get('selected_effort'))
+        display_model = selected_model or model
+        display_vendor = 'claude' if display_model and (display_model.startswith('claude-') or claude_alias(display_model)) else (
+            'gpt' if display_model and display_model.startswith('gpt-') else None)
         ref = close_ref(spec, lane.get('thread')) if type(lane.get('thread')) is int and lane.get('status') != 'archived' else None
         items.append({'thread':lane.get('thread'), 'close_ref':ref,
                       'restart_ref':ref if lane.get('status') == 'live' else None, '_tmux_session':lane.get('tmux_session'),
@@ -299,9 +309,13 @@ def topics(spec, now=None):
                       'last_activity_age':_age(lane.get('last_activity'), now),
                       'last_compact_age':_age(lane.get('last_compact'), now),
                       'ctx_tokens':used, 'ctx_window':window,
-                      'model':model, 'model_label':_model_label(model), 'model_vendor':model_vendor,
+                      'model':model, 'model_label':_model_label(model),
+                      'selected_model':selected_model, 'selected_model_label':_model_label(selected_model),
+                      'selected_effort':selected_effort, 'model_vendor':display_vendor,
                       'ctx_percent':round(100*used/window, 1) if used is not None and window else None})
-    return {'items':items, 'stale':stale_seconds(data, now) is not None,
+    return {'items':items, 'default_model':_status_text(data.get('default_model')),
+            'default_effort':_status_text(data.get('default_effort')),
+            'stale':stale_seconds(data, now) is not None,
             'tmux_tmpdir':data.get('tmux_tmpdir')}
 
 

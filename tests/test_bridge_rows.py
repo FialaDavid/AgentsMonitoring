@@ -1,4 +1,6 @@
+import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -38,6 +40,26 @@ class BridgeRows(unittest.TestCase):
     def test_unlabeled_row_uses_default_badge(self):
         row = self.rows(label=None, vendor=None)[0]
         self.assertEqual((row['label'], row['vendor']), ('—', 'other'))
+
+    def test_masterless_runtime_defaults_and_effort_only_fallback(self):
+        for defaults, expected in [
+            ({'default_model': 'gpt-6-astra', 'default_effort': 'xhigh'}, ('GPT-6 Astra · xhigh', 'openai')),
+            ({'default_model': 'opus-5-5'}, ('Opus 5.5', 'anthropic')),
+            ({'default_effort': 'medium'}, ('Old label', 'other')),
+            ({}, ('Old label', 'other')),
+        ]:
+            with self.subTest(defaults=defaults):
+                self.spec.update(label='Old label', vendor='other')
+                bridges.status_file(self.spec).write_text(json.dumps({
+                    'schema': 1, 'updated_at': int(time.time()), 'heartbeat_seconds': 15,
+                    'lanes': [], **defaults,
+                }))
+                with patch.object(dashboard.detect, 'configured_agents', return_value=[]), \
+                     patch.object(dashboard.detect, 'pinned_agents', return_value=[]), \
+                     patch.object(dashboard.detect, 'telegram_links', return_value={}), \
+                     patch.object(bridges, 'states', return_value=[(self.spec, 'running', '')]):
+                    row = dashboard._agents_state(self.cfg)[0]
+                self.assertEqual((row['label'], row['vendor']), expected)
 
     def test_process_states_map_to_row_state(self):
         for state, expected, alive in [('running', 'Running', True), ('stale', 'Stale', False), ('down', 'Down', False)]:

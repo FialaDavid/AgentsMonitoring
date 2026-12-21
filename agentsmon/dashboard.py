@@ -22,7 +22,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config, db, detect, keepalive, probe, plugins, host_stats
+from . import bridges, config, db, detect, keepalive, probe, plugins, host_stats
 
 
 def password_hash(password: str) -> str:
@@ -546,7 +546,25 @@ function renderTopic(t,stale,span){
   const name=esc(t.title||"topic "+t.thread);
   const contextClass=t.ctx_percent!=null&&t.ctx_percent>=80?"text-amber-600":"";
   const vendorCls=t.model_vendor==="claude"?VENDOR.anthropic:t.model_vendor==="gpt"?VENDOR.openai:VENDOR.other;
-  const model=t.model?`<span class="topic-cell" title="${esc(t.model)}"><span class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${vendorCls}">${esc(t.model_label||"—")}</span></span>`:`<span class="topic-cell">—</span>`;
+  const selected=t.selected_model, last=t.model;
+  const badge=label=>`<span class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${vendorCls}">${esc(label)}</span>`;
+  const caption=text=>`<span class="text-[9px] leading-none text-slate-400">${esc(text)}</span>`;
+  const effort=t.selected_effort;
+  const modelInfo=[], modelLines=[];
+  if(selected){
+    const suffix=effort?" · "+effort:"";
+    modelInfo.push("Selected model: "+selected+suffix);
+    modelLines.push(caption("Selected"),badge((t.selected_model_label||selected)+suffix));
+  }else if(effort){
+    modelInfo.push("Selected effort: "+effort);
+    modelLines.push(caption("Selected effort"),badge(effort));
+  }
+  if(last&&last!==selected){
+    modelInfo.push("Last used: "+last);
+    if(modelLines.length)modelLines.push(caption("Last used "+(t.model_label||last)));
+    else modelLines.push(caption("Last used"),badge(t.model_label||last));
+  }
+  const model=modelLines.length?`<span class="topic-cell flex flex-col gap-0.5" title="${esc(modelInfo.join(" · "))}">${modelLines.join("")}</span>`:`<span class="topic-cell">—</span>`;
   const activity=age(t.last_activity_age); const compacted=age(t.last_compact_age);
   const activityLabel=activity?activity+" ago":""; const compactedLabel=compacted?compacted+" ago":"";
   const activityIcon='<svg viewBox="0 0 24 24" class="h-3.5 w-3.5 shrink-0" stroke="currentColor" stroke-width="2" fill="none"><polyline points="2 12 7 12 10 6 14 18 17 12 22 12"/></svg>';
@@ -765,6 +783,20 @@ def _attach_command(socket: str, session: str) -> str:
     return f"env -u TMUX tmux -S {shlex.quote(socket)} attach -t {shlex.quote('='+session)}"
 
 
+def _apply_bridge_default(row: dict, spec: dict, found: dict) -> None:
+    model = found.get('default_model')
+    alias = bridges.claude_alias(model)
+    if model:
+        label = detect.prettify_model(alias or model)
+        effort = found.get('default_effort')
+        row['label'] = f'{label} · {effort}' if effort else label
+    else:
+        row['label'] = spec.get('label') or '—'
+    if not row.get('vendor') or row['vendor'] == 'other':
+        row['vendor'] = ('anthropic' if alias or model and model.startswith('claude-') else
+                         detect.vendor_for_model(model)) or row.get('vendor') or 'other'
+
+
 def _agents_state(cfg: dict) -> list[dict]:
     """Pinned daemons (OpenClaw/Hermes…) first, then running tmux agents, with config display
     overrides (tag/label → label, vendor → tag colour) applied."""
@@ -815,6 +847,8 @@ def _agents_state(cfg: dict) -> list[dict]:
             agents.append(master)
         found = bridges.topics(spec) if master else None
         if found:
+            if master.get('kind') == 'a2tt-bridge':
+                _apply_bridge_default(master, spec, found)
             tmpdir = found.get('tmux_tmpdir') or '/tmp'
             socket = str((Path(tmpdir).expanduser() / f'tmux-{os.getuid()}' / 'default').absolute())
             for topic in found['items']:
@@ -835,6 +869,7 @@ def _agents_state(cfg: dict) -> list[dict]:
         agents.append(row)
         found = bridges.topics(daemon)
         if found:
+            _apply_bridge_default(row, daemon, found)
             tmpdir = found.get('tmux_tmpdir') or '/tmp'
             socket = str((Path(tmpdir).expanduser() / f'tmux-{os.getuid()}' / 'default').absolute())
             for topic in found['items']:
