@@ -171,6 +171,8 @@ bridge row, and the bridge card continues to report the missing master.
 Status may include top-level `default_model` and `default_effort` and per-lane `selected_model`
 and `selected_effort`. The dashboard uses the default pair as the bridge row label and shows each
 lane's selected pair alongside `model`, which remains the last-used model.
+With an explicit `cli` and fresh `model_options` from the bridge, click the Master model badge
+to choose the model and reasoning effort for new topics. Existing topics keep their selection.
 
 Keep the dashboard on localhost by default. HTTP Basic Auth over unencrypted
 HTTP exposes credentials on the network; use an SSH tunnel or Tailscale HTTPS

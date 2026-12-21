@@ -100,6 +100,20 @@ PAGE = r"""<!DOCTYPE html><html lang="en"><head>
 <script src="/static/tailwind.js"></script>
 <style>.scheduled-table{table-layout:fixed;min-width:680px}@media(max-width:640px){.agent-table .mobile-hide{display:none}.agent-table{min-width:0!important;width:100%!important}.agent-table col:nth-child(1){width:25%!important}.agent-table col:nth-child(2){width:25%!important}.agent-table col:nth-child(5){width:30%!important}.agent-table col:last-child{width:20%!important}}.bar{transition:opacity .15s ease}.bar:hover{opacity:.65}.usage-day-divider::before{content:"";position:absolute;left:-3px;top:-4px;bottom:-4px;width:1px;border-radius:1px;background:#94a3b8}.copied-flash{color:#059669!important;transition:color .1s}#toast{transition:opacity .2s ease}.agent-rows td{overflow:hidden}.sid{display:block;overflow:hidden;text-overflow:ellipsis}.topic-grid{display:grid;grid-template-columns:minmax(4rem,.8fr) minmax(5.5rem,1fr) minmax(5rem,1fr) minmax(5rem,1fr) minmax(5rem,1fr) auto;align-items:center;width:100%;gap:0}.topic-cell{min-width:0;overflow-wrap:anywhere}.topic-actions{min-width:0;display:flex;justify-content:flex-end}.topic-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.topic-state{display:inline-flex;align-items:center;gap:.375rem;white-space:nowrap}@media(max-width:600px){.topic-grid{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem .5rem}.topic-actions{grid-column:1/-1}}</style>
 </head><body class="bg-slate-50 text-slate-800 antialiased">
+<dialog id="model-default-dialog" aria-labelledby="default-title" class="rounded-lg border border-slate-200 p-5 shadow-xl text-slate-800">
+  <form method="dialog" class="text-sm">
+    <h2 id="default-title" class="font-semibold"></h2>
+    <p id="default-current" class="my-2"></p>
+    <p class="mb-3 text-slate-500">Only new topics will use this setting.</p>
+    <label class="block mb-3">Model <select id="default-model" class="block w-full border rounded p-1"></select></label>
+    <label class="block mb-3">Reasoning effort <select id="default-effort" class="block w-full border rounded p-1"></select></label>
+    <p role="alert" id="default-error" class="mb-2 text-red-700"></p>
+    <div class="flex gap-2 justify-end">
+      <button value="cancel" class="border rounded px-3 py-1">Cancel</button>
+      <button type="button" id="default-save" class="bg-sky-700 text-white rounded px-3 py-1 disabled:opacity-50">Save default</button>
+    </div>
+  </form>
+</dialog>
 <div id="toast" class="fixed left-1/2 bottom-5 -translate-x-1/2 bg-slate-800 text-white text-sm px-2 py-1.5 rounded-md shadow-lg opacity-0 pointer-events-none" style="z-index:50">&nbsp;</div>
 <div id="app" class="mx-auto px-5 py-6" style="max-width:1100px">
   <section id="host-stats" class="mb-6" hidden>
@@ -522,14 +536,27 @@ function renderAgents(root, agents, summary=null, columns=[]){
     // Telegram deep-link icon for agents bridged to a bot (opens t.me/<bot> in a new tab).
     const tg=a.telegram_url?` <a href="${esc(a.telegram_url)}" target="_blank" rel="noopener" title="Open @${esc(a.telegram_bot)} in Telegram" class="inline-flex align-middle ml-1 hover:opacity-70"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="#229ED9"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.27 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg></a>`:"";
     const recovery=a.restart_warning?`<br><span class="text-[11px] text-amber-600" title="${esc(a.restart_warning)}">⚠ Fresh conversation</span>`:"";
+    const badgeStyle = "max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+    const badgeClass = "inline-block rounded px-1.5 py-0.5 text-[11px] font-medium align-middle "+tcls;
+    const labelTip = a.account ? a.label+" · Account: "+a.account : a.label;
+    let badge = `<span title="${esc(labelTip)}" class="${badgeClass}" style="${badgeStyle}">${esc(a.label)}</span>`;
+    if(a.model_default_ref){
+      const waiting = pendingDefault(a);
+      const label = a.bridge_row ? a.label : "New topics · "+(a.default_model || "Agent default");
+      const button = `<button type="button" class="default-picker ${badgeClass} underline decoration-dotted"
+        style="${badgeStyle}" title="${esc(labelTip)} · Change the default for new topics"
+        aria-label="Change default for new topics on ${esc(a.name)} · ${esc(label)}" ${waiting?"disabled":""}>${waiting?"Updating…":esc(label)}</button>`;
+      badge = a.bridge_row ? button : badge+"<br>"+button;
+    }
     tr.innerHTML=
       `<td class="pl-4 pr-2 py-1.5 font-medium text-slate-700 whitespace-nowrap" style="text-overflow:ellipsis" title="${esc(a.name)}">${nameCell}${tg}${recovery}</td>`+
-      `<td class="px-2 py-1.5 whitespace-nowrap"><span title="${esc(a.account?a.label+' · Account: '+a.account:a.label)}" class="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium align-middle ${tcls}" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.label)}</span>${a.metadata_error?'<br><span class="text-[11px] text-amber-600">Incomplete data</span>':""}</td>`+
+      `<td class="px-2 py-1.5 whitespace-nowrap">${badge}${a.metadata_error?'<br><span class="text-[11px] text-amber-600">Incomplete data</span>':""}</td>`+
       `<td class="mobile-hide px-2 py-1.5">${sid}</td>`+
       `<td class="mobile-hide px-2 py-1.5 text-slate-500 text-xs whitespace-nowrap" title="${esc(a.status_detail||'')}">${a.age!=null?"ago "+fmtDuration(a.age):"–"}</td>`+
       `<td class="px-2 py-1.5" title="${esc(statusTip)}"><span class="inline-flex items-center gap-1.5 whitespace-nowrap ${stCls}"><span class="h-2 w-2 rounded-full ${dot} shrink-0"></span><span class="flex flex-col">${esc(statusTxt)}</span></span></td>`+
       columns.map(c=>`<td class="px-2 py-1.5 text-xs">${renderCell((a.cells||{})[c.id])}</td>`).join("")+
       `<td class="px-2 py-1.5 text-right whitespace-nowrap">${a.plugin?renderActions(a,root.dataset.svc)+copyIcon:a.bridge_row?'<span class="inline-block h-6 w-6 align-middle"></span>'+renderActions(a,root.dataset.svc,"restart")+'<span class="inline-block h-6 w-6 align-middle"></span>':copyIcon+renderActions(a,root.dataset.svc,"restart")+renderActions(a,root.dataset.svc,"stop")}</td>`;
+    if(a.model_default_ref) tr.querySelector(".default-picker").onclick=()=>chooseMaster(a);
     tb.appendChild(tr);
     (a.topics||[]).forEach(t=>tb.appendChild(renderTopic(t,a.topics_stale,6+columns.length)));
   });
@@ -688,6 +715,67 @@ document.addEventListener("click", e=>{
 document.addEventListener("click",async e=>{const btn=e.target.closest("[data-restart-ref]");if(!btn)return;const title=btn.dataset.restartTitle;if(!confirm(`Restart topic “${title}”? The agent process is killed and resumed with the same conversation; a reply in progress is lost.`))return;try{const r=await fetch("/api/topic/restart",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Agentsmon":"action"},body:JSON.stringify({ref:btn.dataset.restartRef})});const d=await r.json();showToast(d.message||d.error||"Restart failed");if(d.ok)setTimeout(refresh,600)}catch(_){showToast("Restart failed")}});
 document.addEventListener("click",async e=>{const btn=e.target.closest("[data-close-ref]");if(!btn)return;const title=btn.dataset.closeTitle;if(!confirm(`Close topic “${title}”? Same as /close in Telegram.`))return;try{const r=await fetch("/api/topic/close",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-Agentsmon":"action"},body:JSON.stringify({ref:btn.dataset.closeRef})});const d=await r.json();showToast(d.message||d.error||"Close failed");if(d.ok)setTimeout(refresh,600)}catch(_){showToast("Close failed")}});
 
+const pendingDefaults = new Map();
+function pendingDefault(a) {
+  const change = pendingDefaults.get(a.model_default_ref);
+  if (!change) return false;
+  if (Date.now() < change.until && a.default_model === change.oldModel && a.default_effort === change.oldEffort) return true;
+  pendingDefaults.delete(a.model_default_ref);
+  return false;
+}
+function chooseMaster(a) {
+  const dialog = document.getElementById("model-default-dialog");
+  const model = document.getElementById("default-model");
+  const effort = document.getElementById("default-effort");
+  const save = document.getElementById("default-save");
+  const error = document.getElementById("default-error");
+  const oldModel = a.default_model, oldEffort = a.default_effort, ref = a.model_default_ref;
+  document.getElementById("default-title").textContent = a.name + " · New topics";
+  document.getElementById("default-current").textContent = "Current default · " + ([oldModel,oldEffort].filter(Boolean).join(" / ") || "Agent default");
+  error.textContent = "";
+  const fill = (el,values,selected) => {
+    el.replaceChildren(...values.map(x=>new Option(x,x)));
+    if (values.includes(selected)) el.value = selected;
+    else el.selectedIndex = -1;
+  };
+  const changed = () => {
+    save.disabled = !model.value || !effort.value || (oldModel === model.value && oldEffort === effort.value);
+  };
+  fill(model,Object.keys(a.model_options),oldModel);
+  model.onchange = () => {
+    fill(effort,a.model_options[model.value] || [],effort.value || oldEffort);
+    changed();
+  };
+  fill(effort,a.model_options[oldModel] || [],oldEffort);
+  effort.onchange = changed;
+  changed();
+  save.onclick = async () => {
+    if (save.disabled) return;
+    save.disabled = true;
+    dialog.querySelector("button[value=cancel]").disabled = model.disabled = effort.disabled = true;
+    dialog.oncancel = e=>e.preventDefault();
+    try {
+      const r = await fetch("/api/topic/model-default",{
+        method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json","X-Agentsmon":"action"},
+        body: JSON.stringify({ref,model:model.value,effort:effort.value,expected_model:oldModel,expected_effort:oldEffort})
+      });
+      if (!r.ok || !(await r.json()).ok) throw new Error();
+      pendingDefaults.set(ref,{oldModel,oldEffort,until:Date.now()+35000});
+      dialog.close();
+      showToast("Saved for new topics");
+      refresh();
+      setTimeout(refresh,16000);
+    } catch (_) {
+      error.textContent = "Could not confirm the change. Close and reopen after refreshing.";
+      refresh();
+    } finally {
+      dialog.oncancel = null;
+      dialog.querySelector("button[value=cancel]").disabled = model.disabled = effort.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
+
 document.addEventListener("click", async e=>{
   const btn=e.target.closest(".agent-act"); if(!btn) return;
   const name=btn.dataset.name, act=btn.dataset.act;
@@ -783,6 +871,14 @@ def _attach_command(socket: str, session: str) -> str:
     return f"env -u TMUX tmux -S {shlex.quote(socket)} attach -t {shlex.quote('='+session)}"
 
 
+def _add_master_picker(row, spec, found):
+    if found.get('model_options') and not found.get('stale') and spec.get('cli') and row.get('alive', True):
+        row['model_default_ref'] = bridges.model_default_ref(spec)
+        row['model_options'] = found['model_options']
+        row['default_model'] = found.get('default_model') or ''
+        row['default_effort'] = found.get('default_effort') or ''
+
+
 def _apply_bridge_default(row: dict, spec: dict, found: dict) -> None:
     model = found.get('default_model')
     alias = bridges.claude_alias(model)
@@ -792,6 +888,7 @@ def _apply_bridge_default(row: dict, spec: dict, found: dict) -> None:
         row['label'] = f'{label} · {effort}' if effort else label
     else:
         row['label'] = spec.get('label') or '—'
+    _add_master_picker(row, spec, found)
     if not row.get('vendor') or row['vendor'] == 'other':
         row['vendor'] = ('anthropic' if alias or model and model.startswith('claude-') else
                          detect.vendor_for_model(model)) or row.get('vendor') or 'other'
@@ -849,6 +946,8 @@ def _agents_state(cfg: dict) -> list[dict]:
         if found:
             if master.get('kind') == 'a2tt-bridge':
                 _apply_bridge_default(master, spec, found)
+            elif sum(s.get('master') == spec['master'] for s in bridges.master_specs(cfg)) == 1:
+                _add_master_picker(master, spec, found)
             tmpdir = found.get('tmux_tmpdir') or '/tmp'
             socket = str((Path(tmpdir).expanduser() / f'tmux-{os.getuid()}' / 'default').absolute())
             for topic in found['items']:
@@ -1174,6 +1273,30 @@ def make_server(host: str, port: int, cfg: dict):
                 return self._denied()
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(self.path)
+            if parsed.path == "/api/topic/model-default":
+                if not _action_allowed(self.headers):
+                    self.send_error(403)
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                    if not 0 < length <= 4096:
+                        raise ValueError("invalid request size")
+                    params = json.loads(self.rfile.read(length))
+                    argv, env = bridges.model_default_command(config.load(), params)
+                    result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=15)
+                    status = 200 if result.returncode == 0 else 409
+                except (ValueError, RecursionError):
+                    status = 400
+                except (OSError, subprocess.SubprocessError):
+                    status = 503
+                message = "Saved" if status == 200 else "Could not save. Refresh and check the current default."
+                body = json.dumps({"ok": status == 200, "message": message}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if parsed.path in ("/api/topic/close", "/api/topic/restart"):
                 if not _action_allowed(self.headers):
                     self.send_error(403); return
@@ -1181,7 +1304,6 @@ def make_server(host: str, port: int, cfg: dict):
                     length=int(self.headers.get("Content-Length",0)); params=json.loads(self.rfile.read(length) or b"{}")
                     ref=params.get('ref') if isinstance(params,dict) else None
                     if not isinstance(ref,str): raise ValueError('unknown topic')
-                    from . import bridges
                     cfg=config.load(); target=None; thread=None
                     command = 'restart' if parsed.path.endswith('/restart') else 'close'
                     ref_field = 'restart_ref' if command == 'restart' else 'close_ref'

@@ -238,8 +238,8 @@ def _model_label(value):
     return match.group(1)+' '+match.group(2).capitalize() if match else value
 
 
-def _status_text(value):
-    return ' '.join(value.split())[:40] if isinstance(value, str) and value.strip() else None
+def _status_text(value, limit=40):
+    return ' '.join(value.split())[:limit] if isinstance(value, str) and value.strip() else None
 
 
 def claude_alias(value):
@@ -254,8 +254,25 @@ def close_ref(spec, thread):
     return hashlib.sha256(str(spec.get('bridge_config', '')).encode()).hexdigest()[:16]+':'+str(thread)
 
 
-def close_command(spec, thread, subcommand='close'):
-    """Build a topic CLI invocation from an explicit CLI prefix or restart command."""
+def model_default_ref(spec):
+    return hashlib.sha256(('model-default:'+str(spec.get('bridge_config', ''))).encode()).hexdigest()[:24]
+
+
+def model_options(value):
+    if not isinstance(value, dict) or not value or len(value) > 100:
+        return None
+    for model, efforts in value.items():
+        if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}", model):
+            return None
+        if not isinstance(efforts, list) or not 1 <= len(efforts) <= 20:
+            return None
+        if any(not isinstance(e, str) or not re.fullmatch(r"[a-z]{1,24}", e) for e in efforts):
+            return None
+    return value
+
+
+def _cli_prefix(spec):
+    """Build the trusted CLI prefix and environment from the bridge configuration."""
     words = shlex.split(spec.get('cli', '')) if spec.get('cli') else shlex.split(spec.get('restart', ''))
     explicit = bool(spec.get('cli'))
     module = next((i for i in range(len(words)-2) if words[i:i+2] == ['-m', 'agent2telegramtopic']), None)
@@ -276,8 +293,38 @@ def close_command(spec, thread, subcommand='close'):
         key, value = words[i].split('=', 1); env[key] = value; i += 1
     command = words[i:module+2] if explicit and has_module else (
         words[i:] if explicit else words[module-1:module+2])
-    config_path = spec.get('bridge_config')
-    return command+[subcommand, '--config', config_path, '--thread', str(thread)], env
+    return command, env
+
+
+def close_command(spec, thread, subcommand='close'):
+    command, env = _cli_prefix(spec)
+    return command + [subcommand, '--config', spec['bridge_config'], '--thread', str(thread)], env
+
+
+def model_default_command(cfg, params):
+    """Resolve an opaque dashboard reference and verify both choices against fresh state."""
+    keys = ('ref', 'model', 'effort', 'expected_model', 'expected_effort')
+    if not isinstance(params, dict) or set(params) != set(keys):
+        raise ValueError('invalid request')
+    if not all(isinstance(v, str) and len(v) <= 80 for v in params.values()):
+        raise ValueError('invalid field')
+    ref, model, effort, old_model, old_effort = (params[k] for k in keys)
+    matches = [s for s in topic_specs(cfg) if model_default_ref(s) == ref]
+    if len(matches) != 1 or not matches[0].get('cli'):
+        raise ValueError('unknown bridge')
+    target = matches[0]
+    found = topics(target)
+    if not found or found['stale'] or not found.get('model_options'):
+        raise ValueError('options unavailable')
+    if (found['default_model'] or '', found['default_effort'] or '') != (old_model, old_effort):
+        raise ValueError('stale selection')
+    if effort not in found['model_options'].get(model, ()) or (model, effort) == (old_model, old_effort):
+        raise ValueError('invalid selection')
+    prefix, env = _cli_prefix(target)
+    if not prefix:
+        raise ValueError('missing bridge command')
+    return prefix + ['model-default', '--config', target['bridge_config'], '--model', model,
+                     '--effort', effort, '--expected-model', old_model, '--expected-effort', old_effort], env
 
 
 def topics(spec, now=None):
@@ -313,8 +360,12 @@ def topics(spec, now=None):
                       'selected_model':selected_model, 'selected_model_label':_model_label(selected_model),
                       'selected_effort':selected_effort, 'model_vendor':display_vendor,
                       'ctx_percent':round(100*used/window, 1) if used is not None and window else None})
-    return {'items':items, 'default_model':_status_text(data.get('default_model')),
+    stamp = data.get('updated_at')
+    editable = (data.get('schema') == 1 and type(stamp) is int and stamp <= now + 30
+                and stale_seconds(data, now) is None)
+    return {'items':items, 'default_model':_status_text(data.get('default_model'), 80),
             'default_effort':_status_text(data.get('default_effort')),
+            'model_options':model_options(data.get('model_options')) if editable else None,
             'stale':stale_seconds(data, now) is not None,
             'tmux_tmpdir':data.get('tmux_tmpdir')}
 

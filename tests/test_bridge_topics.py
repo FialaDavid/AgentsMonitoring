@@ -105,6 +105,15 @@ class Server(unittest.TestCase):
         write_status(self.sp, [LANE], default_model='gpt-6-sol', default_effort='high')
         self.assertEqual(agents_for(self.cfg)['Boss']['label'], 'M')
 
+    def test_picker_does_not_replace_the_running_master_label(self):
+        self.sp['cli'] = 'python -m agent2telegramtopic'
+        write_status(self.sp, [LANE], default_model='gpt-6-sol', default_effort='high',
+                     model_options={'gpt-6-sol': ['high', 'medium']})
+        row = agents_for(self.cfg)['Boss']
+        self.assertEqual(row['label'], 'M')
+        self.assertEqual(row['default_model'], 'gpt-6-sol')
+        self.assertEqual(row['model_default_ref'], bridges.model_default_ref(self.sp))
+
     def test_model_labels_and_other_ids(self):
         cases = {'claude-opus-5-5': 'Op 5.5', 'claude-sonnet-4-8': 'So 4.8',
                  'claude-haiku-5-5': 'Ha 5.5', 'claude-fable-5-1': 'Fa 5.1',
