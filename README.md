@@ -72,6 +72,8 @@ The opt-in `host_stats` section samples macOS CPU, memory, network, disk and upt
 
 `interval_seconds` sets the sampling interval; `network_max_mbps` is the dial's full-scale link speed in Mbps. Set it to your interface's negotiated speed (macOS: find the interface with `route -n get default`, then inspect `networksetup -getMedia <iface>` or the media line from `ifconfig <iface>`). `warn_percent` and `critical_percent` set amber and red thresholds. Set `disk_path` to the mounted volume to measure when your data volume differs from `/`. Restart the dashboard after changing config: stop its current `agentsmon dashboard` process, then run `agentsmon dashboard` again (documented under [Commands](#commands)). Host stats are macOS-only for now; unsupported platforms and failed metrics appear unavailable.
 
+The dashboard also writes the latest host sample and gauge settings atomically to `host_stats.json` in the AgentsMon state directory for local readers.
+
 ### Safe conversation ownership (0.3.3)
 
 Agents sharing a directory must have independent conversation IDs. Detection uses

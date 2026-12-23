@@ -1100,6 +1100,15 @@ def _agent_action(name: str, action: str) -> tuple[bool, str]:
     return False, f"unknown action '{action}'"
 
 
+def _host_state(cfg):
+    settings = cfg.get("host_stats", {})
+    sample = host_stats.latest()
+    if not settings.get("enabled") or not sample:
+        return None
+    return {**sample, "settings": {k: settings[k] for k in
+            ("network_max_mbps", "warn_percent", "critical_percent")}}
+
+
 def _state() -> bytes:
     cfg = config.load()
     agents = _agents_state(cfg)
@@ -1138,9 +1147,7 @@ def _state() -> bytes:
             "plugin_loading": extra.get('loading', False),
             "core": core_status(), "services": services,
             "scheduled_jobs": _scheduled_jobs_state(cfg),
-            "host": ({**host_stats.latest(), "settings": {k: cfg["host_stats"][k] for k in
-                      ("network_max_mbps", "warn_percent", "critical_percent")}}
-                     if cfg.get("host_stats", {}).get("enabled") and host_stats.latest() else None)}
+            "host": _host_state(cfg)}
     return json.dumps(data).encode()
 
 
@@ -1177,6 +1184,15 @@ def _host_stats_loop(stop: threading.Event, cfg: dict) -> None:
     interval = int(cfg.get("host_stats", {}).get("interval_seconds", 5))
     while not stop.is_set():
         host_stats.tick(cfg.get("host_stats", {}).get("disk_path", "/"))
+        sample = _host_state(cfg)
+        if sample is not None:
+            try:
+                target = config.state_dir() / "host_stats.json"
+                temp = target.with_name(target.name + ".tmp")
+                temp.write_text(json.dumps(sample, ensure_ascii=False), encoding="utf-8")
+                temp.replace(target)
+            except OSError:
+                pass
         stop.wait(interval)
 
 

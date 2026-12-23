@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Host stats samples and gauge settings are also written atomically to `host_stats.json` in the state directory.
 - StartInterval missed-job detection restarts its timer after a launchd counter reset.
 - Added tunable opt-in macOS host gauges with configurable network scale, thresholds and disk volume.
 - Delay FAILED notifications until a job has remained failed for `grace_seconds`.

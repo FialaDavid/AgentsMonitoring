@@ -1,6 +1,7 @@
 import json
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -105,6 +106,23 @@ class HostStats(unittest.TestCase):
         self.assertEqual(config.DEFAULTS["host_stats"], {"enabled": False, "interval_seconds": 5,
                          "network_max_mbps": 1000, "warn_percent": 70, "critical_percent": 90,
                          "disk_path": "/"})
+
+    def test_host_stats_loop_writes_sample_and_settings(self):
+        from agentsmon import dashboard
+        cfg = {"host_stats": {**config.DEFAULTS["host_stats"], "enabled": True}}
+        sample = {"cpu": None, "network": {"interface": "en0", "rx_bps": None, "tx_bps": None},
+                  "memory": None, "disk": None, "uptime": 100}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            stop = threading.Event()
+            with patch.object(config, "state_dir", return_value=root), \
+                 patch.object(host_stats, "sample", return_value=sample), \
+                 patch.object(host_stats.time, "time", return_value=1700000100), \
+                 patch.object(stop, "wait", side_effect=lambda interval: stop.set()):
+                dashboard._host_stats_loop(stop, cfg)
+            self.assertEqual(json.loads((root / "host_stats.json").read_text("utf-8")),
+                {**sample, "timestamp": 1700000100, "settings": {"network_max_mbps": 1000,
+                    "warn_percent": 70, "critical_percent": 90}})
 
     def test_state_host_is_none_when_disabled(self):
         from agentsmon import dashboard
